@@ -8,13 +8,18 @@ Kernel patches, scripts and notes for running [PerleOS](https://github.com/Perle
 
 ## What is fixed
 
-- **Touch problems on a table: hold the tablet first.** With the tablet lying on a table, resting two fingers of the other hand on its edge stopped two-finger swipes from breaking up (0 of 20 swipes failed with the hand, 8 of 10 without). The kernel patch below is optional, for one-finger use without holding the tablet. In everyday use without the patch, one finger on the metal edge was also enough to stop missed one-finger swipes and the mouse cursor (not measured). The patch does not fix two-finger gestures, because the controller does not report the second finger.
-- **Swipes ignored on a table (optional patch).** The Goodix GT738x controller often reports a finger as a stylus while the tablet lies on a table (9 of 19 recorded gestures were stylus-only). The driver gives the stylus priority and drops the finger. The patch reports the stylus as a finger.
-- **Links opening while scrolling (same patch).** This showed up once the swipes above were no longer dropped. The controller also loses the contact for 7-44 ms, sometimes 90-150 ms, in the middle of a stroke, renumbers it, or reports a short stray contact right after it. The patch joins the pieces and drops the stray ones. A delayed release is reported with its original time so that flings keep their velocity.
-- **Screen rotated by 90 degrees.** The accelerometer axes are defined for a portrait device. `scripts/make-vendor.py` rotates them. The setting is also cached in `persist` and stays there after going back to stock.
-- **A mouse cursor on touch (optional).** `scripts/make-vendor.py --disable-pen` hides the stylus input device from Android. **The stylus then no longer works.** By default it is left alone.
+**Screen rotated by 90 degrees.** The accelerometer axes are defined for a portrait device. `scripts/make-vendor.py` rotates them. The setting is also cached in `persist` and stays there after going back to stock.
 
-Whether the TB-J706F or the stock Android of this tablet has the same touch problem is unknown. Reports are welcome.
+## Erratic touch on a table
+
+**Rest a finger of the other hand on the metal edge of the tablet.** No software change is needed.
+
+This matches a generally known effect called [low ground mass](https://image-ppubs.uspto.gov/dirsearch-public/print/downloadPdf/9965105): the signal of a capacitive touch screen can weaken when the device lies on a table without a path to ground. It is not necessarily a fault of this model. On the tested tablet, swipes were missed, two-finger gestures turned into one finger, and a finger was taken for a stylus, which shows a mouse cursor. Two-finger swipes failed 8 out of 10 times without the hand and 0 out of 20 times with it. No electrical measurement was made, and it is unknown why this tablet shows it so clearly, or whether the TB-J706F or the stock Android does too.
+
+Two optional workarounds are included for use without touching the edge. **Both disable the stylus, and neither fixes two-finger gestures.** The author does not use them.
+
+- The kernel patch reports the stylus as a finger, joins contacts that break up in the middle of a stroke, and drops stray ones. Taps react about 60-120 ms later.
+- `scripts/make-vendor.py --disable-pen` hides the stylus input device, and with it the mouse cursor.
 
 No firmware or prebuilt images are included. Most of the investigation, code and text was produced by an AI (Anthropic's Claude); it also ran the flashing commands with a person's approval. The person tested the device.
 
