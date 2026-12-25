@@ -29,7 +29,7 @@
 - 任意: [タッチのパッチを当ててビルドしたカーネル](build-kernel.md)。必要かどうかは[タッチの説明](touch.md)を見て決めてください。
 - Python 3、e2fsprogs
 
-`make-vendor.py` は、黒いカーソルを消すためにペンを無効にします。ペンを使いたい場合は、最後に `--keep-pen` を付けてください (手を離して触れると、カーソルが出ます)。変わるファイルは 19 個になります。
+手を離して触れると、黒いカーソルが出ることがあります。ペンが使えなくなってもカーソルを消したい場合は、`make-vendor.py` の最後に `--disable-pen` を付けてください。
 
 ```sh
 python3 scripts/extract-payload.py perleos-1.0-20261201-UNOFFICIAL-j706f.zip perleos
@@ -39,7 +39,7 @@ python3 scripts/make-vbmeta.py stock/vbmeta.img vbmeta-disabled.img
 python3 scripts/verify-image.py perleos/vendor.img vendor-nec.img work
 ```
 
-**どれか 1 つでも`OK` が出なければ、できたファイルは使わないでください。** `verify-image.py` では、変わったファイルが 20 個 (ファームウェア 17、センサー 2、入力装置 1) だけなら正常です。
+**どれか 1 つでも`OK` が出なければ、できたファイルは使わないでください。** `verify-image.py` では、変わったファイルが 19 個 (ファームウェア 17、センサー 2) だけなら正常です。`--disable-pen` を付けた場合は、入力装置の設定が加わって 20 個になります。
 
 パッチを当てたカーネルを使う場合は、`make-boot.py` の最後に `out/arch/arm64/boot/Image.gz` を付け足します。
 

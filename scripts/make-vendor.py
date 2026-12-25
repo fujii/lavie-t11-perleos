@@ -2,8 +2,8 @@
 """PerleOS の vendor.img を NEC 機用に直す。元のイメージは変更しない。
   1. タッチ・GPU などのファームウェアのうち、NEC 純正と違うものを純正に差し替える
   2. センサーの軸を 90 度回す (自動回転のずれ)
-  3. ペン入力を Android に無視させる (--keep-pen で省略)
-使い方: make-vendor.py PerleOSのvendor.img NEC純正のvendor.img 出力.img [--keep-pen]
+  3. --disable-pen を付けたときだけ、ペン入力を Android に無視させる
+使い方: make-vendor.py PerleOSのvendor.img NEC純正のvendor.img 出力.img [--disable-pen]
 必要なもの: e2fsprogs (debugfs, e2fsck)"""
 import json, os, re, shutil, subprocess, sys, tempfile
 
@@ -26,7 +26,7 @@ def rotate(text, axes):
         assert n == 1, f'.orient の {k} が見つからない'
     text = text[:a] + blk + text[b:]; json.loads(text); return text
 
-args = [a for a in sys.argv[1:] if a != '--keep-pen']; keep_pen = '--keep-pen' in sys.argv
+args = [a for a in sys.argv[1:] if a != '--disable-pen']; disable_pen = '--disable-pen' in sys.argv
 perle, nec, out = args
 new = {}    # イメージ内のパス -> (内容, 更新日時)
 for f in sorted(names(perle, '/firmware') & names(nec, '/firmware')):
@@ -37,7 +37,7 @@ assert '/firmware/goodix_firmware.bin' in new, 'タッチのファームウェ�
 for f, axes in ORIENT.items():
     p = f'/etc/sensors/config/{f}'     # 日時も新しくしないと読み込まれない
     new[p] = rotate(dbg(perle, f'cat {p}').decode(), axes).encode(), '20261223130000'
-if not keep_pen:
+if disable_pen:
     p = '/etc/excluded-input-devices.xml'; s = dbg(perle, f'cat {p}').decode(); assert s.count('</devices>') == 1
     new[p] = s.replace('</devices>', '    <!-- 指のタップがペンとして誤検出され、マウスカーソルが出るため -->\n'
                        '    <device name="goodix_ts,pen"/>\n</devices>').encode(), '20090101000000'

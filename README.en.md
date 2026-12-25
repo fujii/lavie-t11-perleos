@@ -12,7 +12,7 @@ Kernel patches, scripts and notes for running [PerleOS](https://github.com/Perle
 - **Swipes ignored on a table (optional patch).** The Goodix GT738x controller often reports a finger as a stylus while the tablet lies on a table (9 of 19 recorded gestures were stylus-only). The driver gives the stylus priority and drops the finger. The patch reports the stylus as a finger.
 - **Links opening while scrolling (same patch).** This showed up once the swipes above were no longer dropped. The controller also loses the contact for 7-44 ms, sometimes 90-150 ms, in the middle of a stroke, renumbers it, or reports a short stray contact right after it. The patch joins the pieces and drops the stray ones. A delayed release is reported with its original time so that flings keep their velocity.
 - **Screen rotated by 90 degrees.** The accelerometer axes are defined for a portrait device. `scripts/make-vendor.py` rotates them. The setting is also cached in `persist` and stays there after going back to stock.
-- **A mouse cursor on touch.** The stylus input device is hidden from Android. **The stylus no longer works.**
+- **A mouse cursor on touch (optional).** `scripts/make-vendor.py --disable-pen` hides the stylus input device from Android. **The stylus then no longer works.** By default it is left alone.
 
 Whether the TB-J706F or the stock Android of this tablet has the same touch problem is unknown. Reports are welcome.
 
