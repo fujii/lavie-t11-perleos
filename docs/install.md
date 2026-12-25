@@ -26,18 +26,22 @@
 
 - PerleOS 1.0 の zip (`perleos-1.0-20261201-UNOFFICIAL-j706f.zip`、SHA-256: `3ca19b7eb6ad2dad17e306f003bd8415bdc1f4c4d254072487f52575c831db6a`)
 - 純正の `boot.img`、`vbmeta.img`、`vendor` のイメージ。`vendor` は、純正の `super` から `lpunpack` で取り出します。`super` が分割されている場合は、`rawprogram*.xml` の開始位置に従って先に 1 つにまとめます。
-- [ビルドしたカーネル](build-kernel.md)
+- 任意: [タッチのパッチを当ててビルドしたカーネル](build-kernel.md)。必要かどうかは[タッチの説明](touch.md)を見て決めてください。
 - Python 3、e2fsprogs
+
+`make-vendor.py` は、黒いカーソルを消すためにペンを無効にします。ペンを使いたい場合は、最後に `--keep-pen` を付けてください (手を離して触れると、カーソルが出ます)。変わるファイルは 19 個になります。
 
 ```sh
 python3 scripts/extract-payload.py perleos-1.0-20261201-UNOFFICIAL-j706f.zip perleos
 python3 scripts/make-vendor.py perleos/vendor.img stock/vendor_a.img vendor-nec.img
-python3 scripts/make-boot.py perleos/boot.img stock/boot.img boot-nec.img out/arch/arm64/boot/Image.gz
+python3 scripts/make-boot.py perleos/boot.img stock/boot.img boot-nec.img
 python3 scripts/make-vbmeta.py stock/vbmeta.img vbmeta-disabled.img
 python3 scripts/verify-image.py perleos/vendor.img vendor-nec.img work
 ```
 
 **どれか 1 つでも`OK` が出なければ、できたファイルは使わないでください。** `verify-image.py` では、変わったファイルが 20 個 (ファームウェア 17、センサー 2、入力装置 1) だけなら正常です。
+
+パッチを当てたカーネルを使う場合は、`make-boot.py` の最後に `out/arch/arm64/boot/Image.gz` を付け足します。
 
 `make-boot.py` は、DTB とセキュリティパッチの日付を純正に合わせます。日付が前後すると、暗号化されたデータを読めなくなるおそれがあります。
 
