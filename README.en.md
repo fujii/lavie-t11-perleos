@@ -16,4 +16,4 @@ Whether the TB-J706F or the stock Android of this tablet has the same touch prob
 
 No firmware or prebuilt images are included. Most of the investigation, code and text was produced by an AI (Anthropic's Claude); a person operated and tested the device.
 
-Patches and tests: GPL-2.0.
+Patches and tests: GPL-2.0. Everything else: MIT.

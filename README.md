@@ -46,4 +46,4 @@ PerleOS は Lenovo Tab P11 Pro (TB-J706F) 用の、LineageOS 24 ベースの OS 
 ## ライセンス
 
 - `patches/`、`tests/`: GPL-2.0 ([LICENSE.GPL-2.0](LICENSE.GPL-2.0))
-- それ以外: **TODO: 公開前に決める**
+- それ以外 (スクリプト、文書): MIT ([LICENSE](LICENSE))
