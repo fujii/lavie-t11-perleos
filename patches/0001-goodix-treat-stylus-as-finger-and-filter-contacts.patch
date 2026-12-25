@@ -1,0 +1,321 @@
+diff --git a/drivers/input/evdev.c b/drivers/input/evdev.c
+index 2463d02e3..a244b9db0 100644
+--- a/drivers/input/evdev.c
++++ b/drivers/input/evdev.c
+@@ -299,6 +299,13 @@ static void evdev_pass_values(struct evdev_client *client,
+ /*
+  * Pass incoming events to all connected clients.
+  */
++/*
++ * Lets a built-in driver report an event it had to delay with the time at
++ * which it really happened. Set and cleared around input_sync().
++ */
++struct input_dev *evdev_backdate_dev;
++ktime_t evdev_backdate_time;
++
+ static void evdev_events(struct input_handle *handle,
+ 			 const struct input_value *vals, unsigned int count)
+ {
+@@ -307,6 +314,8 @@ static void evdev_events(struct input_handle *handle,
+ 	ktime_t ev_time[EV_CLK_MAX];
+ 
+ 	ev_time[EV_CLK_MONO] = ktime_get();
++	if (evdev_backdate_dev && evdev_backdate_dev == handle->dev)
++		ev_time[EV_CLK_MONO] = evdev_backdate_time;
+ 	ev_time[EV_CLK_REAL] = ktime_mono_to_real(ev_time[EV_CLK_MONO]);
+ 	ev_time[EV_CLK_BOOT] = ktime_mono_to_any(ev_time[EV_CLK_MONO],
+ 						 TK_OFFS_BOOT);
+diff --git a/drivers/input/touchscreen/goodix/goodix_ts_core.c b/drivers/input/touchscreen/goodix/goodix_ts_core.c
+index 7cbb3893e..6a67a56ed 100644
+--- a/drivers/input/touchscreen/goodix/goodix_ts_core.c
++++ b/drivers/input/touchscreen/goodix/goodix_ts_core.c
+@@ -987,7 +987,7 @@ static void goodix_ts_report_pen(struct input_dev *dev,
+ 	input_sync(dev);
+ }
+ 
+-static void goodix_ts_report_finger(struct input_dev *dev,
++static void __goodix_ts_report_finger(struct input_dev *dev,
+ 		struct goodix_touch_data *touch_data)
+ {
+ 	unsigned int touch_num = touch_data->touch_num;
+@@ -1033,6 +1033,11 @@ static void goodix_ts_report_finger(struct input_dev *dev,
+ 	input_sync(dev);
+ }
+ 
++extern struct input_dev *evdev_backdate_dev;
++extern ktime_t evdev_backdate_time;
++extern bool goodix_last_was_pen;
++#include "goodix_ts_filter.h"
++
+ /**
+  * goodix_ts_threadirq_func - Bottom half of interrupt
+  * This functions is excuted in thread context,
+@@ -1741,6 +1746,7 @@ static int goodix_ts_suspend(struct goodix_ts_core *core_data)
+ 	mutex_unlock(&goodix_modules.mutex);
+ 
+ out:
++	goodix_ts_filter_flush();
+ 	core_data->ts_event.touch_data.touch_num = 0;
+ 	goodix_ts_report_finger(core_data->input_dev,
+ 			&core_data->ts_event.touch_data);
+diff --git a/drivers/input/touchscreen/goodix/goodix_ts_filter.h b/drivers/input/touchscreen/goodix/goodix_ts_filter.h
+new file mode 100644
+index 000000000..7edff8587
+--- /dev/null
++++ b/drivers/input/touchscreen/goodix/goodix_ts_filter.h
+@@ -0,0 +1,211 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++/*
++ * Contact filter for the LAVIE T11. Lying on a table the IC loses a finger for
++ * 7..150ms in the middle of a stroke, renumbers it, or reports a short stray
++ * contact right after it, all of which look like taps.
++ *
++ * - The last release is held for a moment; a contact that returns goes on as
++ *   the same one. A real release is reported with its original time, which
++ *   keeps the fling velocity.
++ * - A single contact keeps its slot when the IC renumbers it.
++ * - A contact right after a stroke is reported only once it moves or lasts.
++ *
++ * Included by goodix_ts_core.c only.
++ */
++#define FILTER_MOVE_PX		24	/* less than this is a still contact */
++#define FILTER_NEAR_PX		100	/* rejoin distance after a long loss */
++#define FILTER_HOLD_MOVED_MS	70
++#define FILTER_HOLD_PEN_MS	110	/* still contact seen as a stylus */
++#define FILTER_GUARD_MS		200	/* stray contacts after a stroke */
++#define FILTER_GUARD_LAST_MS	80
++
++static unsigned int release_hold_ms = 60;	/* 0: filter off */
++module_param(release_hold_ms, uint, 0644);
++
++static DEFINE_MUTEX(filter_lock);
++static struct {
++	struct input_dev *dev;
++	struct goodix_touch_data out;
++	u8 map[GOODIX_MAX_TOUCH];	/* IC slot -> reported slot */
++	u32 active;			/* reported slots */
++	int start_x, start_y, last_x, last_y;
++	bool moved, pen;
++	bool holding;
++	unsigned int hold_ms;
++	ktime_t hold_time;
++	bool stroke_ended;		/* last contact was a moving one */
++	ktime_t end_time;
++	bool guarding;
++	int guard_x, guard_y;
++	ktime_t guard_time;
++} flt;
++
++static bool filter_within(int x0, int y0, int x1, int y1, int d)
++{
++	return (x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0) <= d * d;
++}
++
++static void filter_reset_map(void)
++{
++	int i;
++
++	for (i = 0; i < GOODIX_MAX_TOUCH; i++)
++		flt.map[i] = i;
++}
++
++static void filter_release_all(void)
++{
++	int i;
++
++	flt.holding = false;
++	memset(&flt.out, 0, sizeof(flt.out));
++	for (i = 0; i < GOODIX_MAX_TOUCH; i++)
++		if (flt.active & (1 << i))
++			flt.out.coords[i].status = TS_RELEASE;
++	evdev_backdate_time = flt.hold_time;
++	evdev_backdate_dev = flt.dev;
++	__goodix_ts_report_finger(flt.dev, &flt.out);
++	evdev_backdate_dev = NULL;
++	flt.active = 0;
++	flt.stroke_ended = flt.moved;
++	flt.end_time = flt.hold_time;
++}
++
++static void filter_work_func(struct work_struct *work)
++{
++	mutex_lock(&filter_lock);
++	/* a stale run must not end a newer hold early */
++	if (flt.holding &&
++	    ktime_ms_delta(ktime_get(), flt.hold_time) >= flt.hold_ms)
++		filter_release_all();
++	mutex_unlock(&filter_lock);
++}
++static DECLARE_DELAYED_WORK(filter_work, filter_work_func);
++
++/* Report a pending release now, for suspend */
++static void goodix_ts_filter_flush(void)
++{
++	cancel_delayed_work_sync(&filter_work);
++	mutex_lock(&filter_lock);
++	if (flt.active) {
++		if (!flt.holding)
++			flt.hold_time = ktime_get();
++		filter_release_all();
++	}
++	flt.guarding = false;
++	flt.stroke_ended = false;
++	mutex_unlock(&filter_lock);
++}
++
++static void filter_no_contact(struct input_dev *dev, ktime_t now)
++{
++	flt.guarding = false;
++	if (flt.holding || !flt.active)
++		return;
++
++	flt.dev = dev;
++	flt.hold_time = now;
++	flt.hold_ms = release_hold_ms;
++	if (flt.moved)
++		flt.hold_ms = max_t(unsigned int, flt.hold_ms,
++				    FILTER_HOLD_MOVED_MS);
++	else if (flt.pen)
++		flt.hold_ms = max_t(unsigned int, flt.hold_ms,
++				    FILTER_HOLD_PEN_MS);
++	flt.holding = true;
++	queue_delayed_work(system_highpri_wq, &filter_work,
++			   msecs_to_jiffies(flt.hold_ms) + 1);
++}
++
++static void goodix_ts_report_finger(struct input_dev *dev,
++		struct goodix_touch_data *td)
++{
++	ktime_t now = ktime_get();
++	int i, j, first = -1, num = 0, x, y;
++	u32 active = 0;
++
++	mutex_lock(&filter_lock);
++	if (!release_hold_ms && !flt.active) {
++		__goodix_ts_report_finger(dev, td);
++		goto out;
++	}
++
++	if (td->touch_num)
++		for (i = 0; i < GOODIX_MAX_TOUCH; i++)
++			if (td->coords[i].status == TS_TOUCH) {
++				if (first < 0)
++					first = i;
++				num++;
++			}
++	if (!num) {
++		filter_no_contact(dev, now);
++		goto out;
++	}
++	x = td->coords[first].x;
++	y = td->coords[first].y;
++
++	if (flt.holding) {
++		if (flt.moved ||
++		    ktime_ms_delta(now, flt.hold_time) <= release_hold_ms ||
++		    filter_within(flt.last_x, flt.last_y, x, y,
++				  FILTER_NEAR_PX)) {
++			flt.holding = false;
++			cancel_delayed_work(&filter_work);
++		} else {
++			filter_release_all();
++		}
++	}
++
++	if (!flt.active) {
++		if (num == 1 && flt.stroke_ended &&
++		    (flt.guarding ||
++		     ktime_ms_delta(now, flt.end_time) < FILTER_GUARD_MS)) {
++			if (!flt.guarding) {
++				flt.guarding = true;
++				flt.guard_x = x;
++				flt.guard_y = y;
++				flt.guard_time = now;
++			}
++			if (filter_within(flt.guard_x, flt.guard_y, x, y,
++					  FILTER_MOVE_PX) &&
++			    ktime_ms_delta(now, flt.guard_time) <
++			    FILTER_GUARD_LAST_MS)
++				goto out;
++		}
++		flt.guarding = false;
++		flt.stroke_ended = false;
++		flt.moved = false;
++		flt.start_x = x;
++		flt.start_y = y;
++		filter_reset_map();
++	} else if (num == 1 && !(flt.active & (flt.active - 1)) &&
++		   !(flt.active & (1 << flt.map[first]))) {
++		/* one contact before and after: same finger, new number */
++		for (j = 0; j < GOODIX_MAX_TOUCH; j++)
++			if (flt.active & (1 << flt.map[j]))
++				break;
++		swap(flt.map[j], flt.map[first]);
++	}
++
++	memset(&flt.out, 0, sizeof(flt.out));
++	memcpy(flt.out.keys, td->keys, sizeof(flt.out.keys));
++	flt.out.touch_num = num;
++	for (i = 0; i < GOODIX_MAX_TOUCH; i++)
++		if (td->coords[i].status == TS_TOUCH) {
++			flt.out.coords[flt.map[i]] = td->coords[i];
++			active |= 1 << flt.map[i];
++		}
++	for (i = 0; i < GOODIX_MAX_TOUCH; i++)
++		if ((flt.active & ~active) & (1 << i))
++			flt.out.coords[i].status = TS_RELEASE;
++	flt.active = active;
++	flt.pen = goodix_last_was_pen;
++	flt.last_x = x;
++	flt.last_y = y;
++	if (num > 1 || !filter_within(flt.start_x, flt.start_y, x, y,
++				      FILTER_MOVE_PX))
++		flt.moved = true;
++	__goodix_ts_report_finger(dev, &flt.out);
++out:
++	mutex_unlock(&filter_lock);
++}
+diff --git a/drivers/input/touchscreen/goodix/goodix_ts_i2c.c b/drivers/input/touchscreen/goodix/goodix_ts_i2c.c
+index d42eebe10..166c4e9f6 100644
+--- a/drivers/input/touchscreen/goodix/goodix_ts_i2c.c
++++ b/drivers/input/touchscreen/goodix/goodix_ts_i2c.c
+@@ -59,6 +59,16 @@
+ 
+ #define PEN_HIGHER_PRIORITY
+ 
++/*
++ * LAVIE T11: with the tablet lying on a table the IC often reports a finger
++ * as a stylus, which drops the finger contact. Treat the stylus as a finger.
++ */
++#define PEN_AS_FINGER_ID		0x7E
++#define PEN_AS_FINGER_WIDTH		0x64
++static bool pen_as_finger = true;
++module_param(pen_as_finger, bool, 0644);
++bool goodix_last_was_pen;
++
+ 
+ extern int reset_delay_time;
+ void goodix_ts_core_init(struct work_struct *work);
+@@ -1394,6 +1404,22 @@ static int goodix_touch_handler(struct goodix_ts_device *dev,
+ 		}
+ 	}
+ 	
++	/*
++	 * The stylus is always the last contact and shares the finger layout
++	 * (id, x, y, w). A fixed id lets goodix_remap_trace_id() keep the slot
++	 * when the IC switches between finger and stylus during one stroke.
++	 */
++	if (touch_num > 0)
++		goodix_last_was_pen = have_pen;
++	if (have_pen && pen_as_finger && touch_num > 0) {
++		u8 *pen = &buffer[IRQ_HEAD_LEN + BYTES_PER_COORD * (touch_num - 1)];
++
++		pen[0] = PEN_AS_FINGER_ID;
++		pen[5] = PEN_AS_FINGER_WIDTH;
++		pen[6] = 0;
++		have_pen = false;
++	}
++
+ 	if (have_pen)
+ 		goodix_remap_trace_id(&buffer[IRQ_HEAD_LEN], 
+ 				BYTES_PER_COORD * GOODIX_MAX_TOUCH, touch_num-1);

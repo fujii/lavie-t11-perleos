@@ -1,0 +1,15 @@
+*.img
+*.zip
+*.7z
+*.bin
+*.elf
+*.mbn
+src/
+out/
+stock/
+perleos/
+work/
+backup/
+logs/
+tests/test
+__pycache__/
