@@ -3,6 +3,7 @@
 Kernel patches, scripts and notes for running [PerleOS](https://github.com/PerleOS) 1.0, a LineageOS 24 based OS for the Lenovo Tab P11 Pro (TB-J706F), on its near twin, the **NEC LAVIE T11 (T1195/BAS)**. The detailed documents are in Japanese.
 
 **Tested on a single device. Not supported by PerleOS, NEC or Lenovo: please do not contact them about this.**
+**Only for the 11.5-inch T1195/BAS**, not the 11-inch T1175/BAS.
 **Do not install the official PerleOS zip on this tablet.** It targets the inactive slot, whose boot firmware may be older, and carries Lenovo's touch controller firmware, which the driver flashes to the chip whenever the version differs.
 
 ## What is fixed
@@ -14,6 +15,6 @@ Kernel patches, scripts and notes for running [PerleOS](https://github.com/Perle
 
 Whether the TB-J706F or the stock Android of this tablet has the same touch problem is unknown. Reports are welcome.
 
-No firmware or prebuilt images are included. Most of the investigation, code and text was produced by an AI (Anthropic's Claude); a person operated and tested the device.
+No firmware or prebuilt images are included. Most of the investigation, code and text was produced by an AI (Anthropic's Claude); it also ran the flashing commands with a person's approval. The person tested the device.
 
 Patches and tests: GPL-2.0. Everything else: MIT.

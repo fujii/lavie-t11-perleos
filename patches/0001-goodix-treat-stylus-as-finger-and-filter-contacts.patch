@@ -2,10 +2,10 @@ diff --git a/drivers/input/evdev.c b/drivers/input/evdev.c
 index 2463d02e3..a244b9db0 100644
 --- a/drivers/input/evdev.c
 +++ b/drivers/input/evdev.c
-@@ -299,6 +299,13 @@ static void evdev_pass_values(struct evdev_client *client,
- /*
-  * Pass incoming events to all connected clients.
-  */
+@@ -296,6 +296,13 @@ static void evdev_pass_values(struct evdev_client *client,
+ 		wake_up_interruptible(&evdev->wait);
+ }
+ 
 +/*
 + * Lets a built-in driver report an event it had to delay with the time at
 + * which it really happened. Set and cleared around input_sync().
@@ -13,9 +13,9 @@ index 2463d02e3..a244b9db0 100644
 +struct input_dev *evdev_backdate_dev;
 +ktime_t evdev_backdate_time;
 +
- static void evdev_events(struct input_handle *handle,
- 			 const struct input_value *vals, unsigned int count)
- {
+ /*
+  * Pass incoming events to all connected clients.
+  */
 @@ -307,6 +314,8 @@ static void evdev_events(struct input_handle *handle,
  	ktime_t ev_time[EV_CLK_MAX];
  
